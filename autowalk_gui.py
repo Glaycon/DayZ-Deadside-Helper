@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.7.1"
+APP_VERSION = "1.8.0"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -1047,7 +1047,7 @@ class GameOverlay:
         self.hdr = tk.Frame(self.frame, bg="#0c0e14")
         self.hdr.pack(fill="x", padx=8, pady=(4, 2))
 
-        self.hdr_title = tk.Label(self.hdr, text="⚡ HELPER HUD", font=("Segoe UI", 8, "bold"), fg="#94a3b8", bg="#0c0e14")
+        self.hdr_title = tk.Label(self.hdr, text=f"⚡ HELPER HUD v{APP_VERSION}", font=("Segoe UI", 8, "bold"), fg="#94a3b8", bg="#0c0e14")
         self.hdr_title.pack(side="left")
 
         self.hdr_dot = tk.Label(self.hdr, text="● ON", font=("Segoe UI", 8, "bold"), fg="#10b981", bg="#0c0e14")
@@ -1135,7 +1135,7 @@ class GameOverlay:
             state["overlay_draggable"] = False
             self.setup_window_styles(enable_clickthrough=True)
 
-            self.hdr_title.config(text="⚡ HELPER HUD", fg="#94a3b8")
+            self.hdr_title.config(text=f"⚡ HELPER HUD v{APP_VERSION}", fg="#94a3b8")
             self.hdr_dot.config(text="● ON", fg="#10b981", bg="#0c0e14", cursor="")
             self.hdr_dot.unbind("<Button-1>")
             self.frame.config(highlightbackground="#252a3a", highlightthickness=1)
@@ -1340,45 +1340,43 @@ class GameOverlay:
 # -------------------------------------------------------------
 # Calibração v1.6.0: ajusta no app + sobreposição só pra mostrar
 # -------------------------------------------------------------
-class SquaresOverlay(tk.Toplevel):
-    """Sobreposição transparente, click-through, sem roubar foco.
-    Só mostra os 3 quadrados; não clica, não arrasta."""
+class SquaresOverlay:
+    """3 janelinhas iguais ao HUD (alpha + click-through), uma por slot."""
     COLORS = ["#38bdf8", "#f59e0b", "#a78bfa"]
     def __init__(self, parent):
-        super().__init__(parent)
-        self.overrideredirect(True)
-        sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-        self.geometry(f"{sw}x{sh}+0+0")
-        self.attributes("-topmost", True)
-        self.attributes("-transparentcolor", "#010101")
-        self.configure(bg="#010101")
-        self.canvas = tk.Canvas(self, width=sw, height=sh, bg="#010101", highlightthickness=0)
-        self.canvas.pack()
-        self.update_idletasks()
-        try:
-            hwnd = user32.GetParent(self.winfo_id())
-            GWL_EXSTYLE = -20
-            style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            # LAYERED | TRANSPARENT (click-through) | TOPMOST | NOACTIVATE
-            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | 0x80000 | 0x20 | 0x8 | 0x8000000)
-        except Exception:
-            pass
+        self.parent = parent
+        self.wins = []
+        for i in range(3):
+            win = tk.Toplevel(parent)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.attributes("-alpha", 0.92)
+            win.configure(bg="#0b0d13")
+            frame = tk.Frame(win, bg="#0b0d13", highlightthickness=3, highlightbackground=self.COLORS[i])
+            frame.pack(fill="both", expand=True)
+            tk.Label(frame, text=f"SLOT {i+1}", font=("Segoe UI", 9, "bold"),
+                     fg=self.COLORS[i], bg="#0b0d13").pack(expand=True)
+            win.update_idletasks()
+            try:
+                hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+                style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
+                    style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+            except Exception:
+                pass
+            self.wins.append(win)
     def show_squares(self, pos, bw, bh):
-        c = self.canvas; c.delete("all")
-        for i, (x, y) in enumerate(pos):
-            c.create_rectangle(x, y, x + bw, y + bh, outline=self.COLORS[i], width=4)
-            c.create_text(x + bw / 2, y - 14, text=f"SLOT {i+1}", fill=self.COLORS[i], font=("Segoe UI", 12, "bold"))
-        self._raise_loop()
-    def _raise_loop(self):
-        # Reafirma no topo (jogo em tela cheia tenta ficar por cima)
-        try:
-            self.attributes("-topmost", True)
-            self.lift()
-            hwnd = user32.GetParent(self.winfo_id())
-            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)  # TOPMOST, NOSIZE|NOMOVE|NOACTIVATE
-            self.after(400, self._raise_loop)
-        except Exception:
-            pass
+        for win, (x, y) in zip(self.wins, pos):
+            win.geometry(f"{int(bw)}x{max(26, int(bh) + 14)}+{int(x)}+{int(y) - 14}")
+            win.attributes("-topmost", True)
+            win.lift()
+    def destroy(self):
+        for win in self.wins:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+        self.wins = []
 
 class OverlayCalibrationDialog(tk.Toplevel):
     """Ajusta a posição aqui no app; Testar mostra a sobreposição."""
