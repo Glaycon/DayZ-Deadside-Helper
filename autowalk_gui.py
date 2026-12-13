@@ -35,7 +35,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -1367,7 +1367,7 @@ class DragCalibrationOverlay(tk.Toplevel):
         c.create_rectangle(sw // 2 - 340, 18, sw // 2 + 340, 118, fill="#161922", outline="#38bdf8", width=2, tags="panel")
         c.create_text(sw // 2, 38, text="🎯 ARRASTE cada quadrado até a barra de vida da ferramenta (Slots 1, 2 e 3)",
                       fill="#ffffff", font=("Segoe UI", 11, "bold"), tags="panel")
-        c.create_text(sw // 2, 60, text="Clique num quadrado e use as setas pra ajuste fino (Shift = 10px). Verde = barra detectada.",
+        c.create_text(sw // 2, 60, text="Arrastar ou setas movem os 3 juntos (Shift = 10px). Verde = barra detectada.",
                       fill="#9ca3af", font=("Segoe UI", 9), tags="panel")
         c.create_rectangle(sw // 2 - 190, 76, sw // 2 - 20, 106, fill="#059669", outline="", tags="save")
         c.create_text(sw // 2 - 105, 91, text="💾 SALVAR (Enter)", fill="#ffffff", font=("Segoe UI", 10, "bold"), tags="save")
@@ -1402,7 +1402,10 @@ class DragCalibrationOverlay(tk.Toplevel):
     def on_drag(self, e):
         if self.drag:
             dx, dy = self.drag
-            self.pos[self.selected] = [e.x - dx, e.y - dy]
+            nx, ny = e.x - dx, e.y - dy
+            mx = nx - self.pos[self.selected][0]
+            my = ny - self.pos[self.selected][1]
+            self.pos = [[x + mx, y + my] for x, y in self.pos]
             self.draw()
 
     def on_key(self, e):
@@ -1410,8 +1413,7 @@ class DragCalibrationOverlay(tk.Toplevel):
         moves = {"Left": (-step, 0), "Right": (step, 0), "Up": (0, -step), "Down": (0, step)}
         if e.keysym in moves:
             dx, dy = moves[e.keysym]
-            self.pos[self.selected][0] += dx
-            self.pos[self.selected][1] += dy
+            self.pos = [[x + dx, y + dy] for x, y in self.pos]
             self.draw()
         elif e.keysym in ("Return", "KP_Enter"):
             self.save()
@@ -1424,8 +1426,8 @@ class DragCalibrationOverlay(tk.Toplevel):
     def live_test(self):
         if not self.winfo_exists():
             return
-        # Esconde os quadrados por um instante para ler os pixels reais do jogo
-        self.withdraw()
+        # Limpa os quadrados por um instante (sem esconder a janela, pra não bugar tela cheia)
+        self.canvas.delete("all")
         self.update_idletasks()
         time.sleep(0.06)
         old = config.get("miner", {}).get("slot_positions")
@@ -1438,11 +1440,8 @@ class DragCalibrationOverlay(tk.Toplevel):
             config["miner"].pop("slot_positions", None)
         else:
             config["miner"]["slot_positions"] = old
-        self.deiconify()
-        self.attributes("-topmost", True)
-        self.focus_force()
         self.draw()
-        self.after(900, self.live_test)
+        self.after(1500, self.live_test)
 
     def save(self):
         if "miner" not in config:
