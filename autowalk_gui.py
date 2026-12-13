@@ -35,7 +35,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -126,7 +126,10 @@ DEFAULT_CONFIG = {
         "swap_mode": "1_2_3",         # '1_2_3' (Slots 1, 2, 3) ou '1_2' (Slots 1 e 2)
         "slot1_x": None,              # Posição X da barra de durabilidade do Slot 1
         "slot1_y": None,              # Posição Y da barra de durabilidade do Slot 1
-        "slot_spacing": 72            # Distância entre slots no Deadside
+        "slot_spacing": 72,           # Distância entre slots no Deadside
+        "slot_positions": None,       # [[x,y],[x,y],[x,y]] dos quadrados arrastáveis (v1.3.0)
+        "slot_box_w": 64,             # Largura do quadrado de leitura
+        "slot_box_h": 18              # Altura do quadrado de leitura
     },
     "overlay": {
         "enabled": True,
@@ -511,7 +514,7 @@ def check_slot_durability(slot_num):
     sh = user32.GetSystemMetrics(1)
 
     # Se não calibrado, tenta auto-detectar
-    if x1 is None or y1 is None:
+    if (x1 is None or y1 is None) and not miner_cfg.get("slot_positions"):
         auto_x, auto_y = auto_detect_slots_on_screen()
         if auto_x is not None and auto_y is not None:
             x1 = auto_x
@@ -524,13 +527,20 @@ def check_slot_durability(slot_num):
             # Não calibrado ainda: retorna True para NUNCA interromper a mineração do usuário
             return True, -1
 
-    offset_x = (slot_num - 1) * spacing
-
-    # Faixa vertical de +-3 pixels ao redor da barra para não errar por pequena variação
-    bx1 = max(0, int(x1 + offset_x))
-    by1 = max(0, int(y1 - 3))
-    bx2 = min(sw, int(x1 + offset_x + 60))
-    by2 = min(sh, int(y1 + 4))
+    # v1.3.0: quadrados arrastáveis — cada slot tem sua própria posição salva
+    positions = miner_cfg.get("slot_positions")
+    if positions and len(positions) >= slot_num and positions[slot_num - 1]:
+        px, py = positions[slot_num - 1]
+        bw = int(miner_cfg.get("slot_box_w", 64))
+        bh = int(miner_cfg.get("slot_box_h", 18))
+        bx1 = max(0, int(px)); by1 = max(0, int(py))
+        bx2 = min(sw, int(px + bw)); by2 = min(sh, int(py + bh))
+    else:
+        offset_x = (slot_num - 1) * spacing
+        bx1 = max(0, int(x1 + offset_x))
+        by1 = max(0, int(y1 - 3))
+        bx2 = min(sw, int(x1 + offset_x + 60))
+        by2 = min(sh, int(y1 + 4))
 
     if bx2 <= bx1 or by2 <= by1:
         return True, -1
@@ -1301,6 +1311,153 @@ class GameOverlay:
             self.row_stop["status"].config(text="PRONTO", fg="#64748b", bg="#171b26")
 
 # -------------------------------------------------------------
+# Calibração visual v1.3.0: 3 quadrados arrastáveis sobre o jogo
+# -------------------------------------------------------------
+class DragCalibrationOverlay(tk.Toplevel):
+    """Tela transparente por cima do jogo com 3 quadrados (Slots 1, 2, 3).
+    O usuário arrasta cada quadrado até ficar em cima da barra de vida da
+    ferramenta. Setas do teclado movem o quadrado selecionado de 1 em 1px
+    (Shift = 10px). Enter/Salvar grava; Esc cancela sem salvar."""
+    COLORS = ["#38bdf8", "#f59e0b", "#a78bfa"]
+
+    def __init__(self, parent, on_save_callback):
+        super().__init__(parent)
+        self.parent = parent
+        self.on_save = on_save_callback
+        self.title("Calibração visual — arraste os quadrados")
+        sw = user32.GetSystemMetrics(0); sh = user32.GetSystemMetrics(1)
+        self.geometry(f"{sw}x{sh}+0+0")
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.configure(bg="#010203")
+        try:
+            self.attributes("-transparentcolor", "#010203")
+        except Exception:
+            self.attributes("-alpha", 0.35)
+        miner_cfg = config.get("miner", {})
+        self.bw = int(miner_cfg.get("slot_box_w", 64))
+        self.bh = int(miner_cfg.get("slot_box_h", 18))
+        positions = miner_cfg.get("slot_positions")
+        if positions and len(positions) >= 3 and all(positions[:3]):
+            self.pos = [[int(x), int(y)] for x, y in positions[:3]]
+        elif miner_cfg.get("slot1_x") is not None:
+            x0 = int(miner_cfg["slot1_x"]); y0 = int(miner_cfg["slot1_y"]) - self.bh // 2
+            sp = int(miner_cfg.get("slot_spacing", 72))
+            self.pos = [[x0 + i * sp, y0] for i in range(3)]
+        else:
+            cx, cy = sw // 2, sh - 160
+            self.pos = [[cx - 110 + i * 80, cy] for i in range(3)]
+        self.selected = 0
+        self.drag = None
+        self.canvas = tk.Canvas(self, width=sw, height=sh, bg="#010203", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<ButtonPress-1>", self.on_press)
+        self.canvas.bind("<B1-Motion>", self.on_drag)
+        self.canvas.bind("<ButtonRelease-1>", lambda e: setattr(self, "drag", None))
+        self.bind("<Key>", self.on_key)
+        self.focus_force()
+        self.draw()
+        self.after(400, self.live_test)
+
+    def draw(self):
+        c = self.canvas
+        c.delete("all")
+        sw = user32.GetSystemMetrics(0)
+        # Painel de instruções (clicável)
+        c.create_rectangle(sw // 2 - 340, 18, sw // 2 + 340, 118, fill="#161922", outline="#38bdf8", width=2, tags="panel")
+        c.create_text(sw // 2, 38, text="🎯 ARRASTE cada quadrado até a barra de vida da ferramenta (Slots 1, 2 e 3)",
+                      fill="#ffffff", font=("Segoe UI", 11, "bold"), tags="panel")
+        c.create_text(sw // 2, 60, text="Clique num quadrado e use as setas pra ajuste fino (Shift = 10px). Verde = barra detectada.",
+                      fill="#9ca3af", font=("Segoe UI", 9), tags="panel")
+        c.create_rectangle(sw // 2 - 190, 76, sw // 2 - 20, 106, fill="#059669", outline="", tags="save")
+        c.create_text(sw // 2 - 105, 91, text="💾 SALVAR (Enter)", fill="#ffffff", font=("Segoe UI", 10, "bold"), tags="save")
+        c.create_rectangle(sw // 2 + 20, 76, sw // 2 + 190, 106, fill="#7f1d1d", outline="", tags="cancel")
+        c.create_text(sw // 2 + 105, 91, text="✖ CANCELAR (Esc)", fill="#ffffff", font=("Segoe UI", 10, "bold"), tags="cancel")
+        for i, (x, y) in enumerate(self.pos):
+            col = self.COLORS[i]
+            width = 4 if i == self.selected else 2
+            c.create_rectangle(x, y, x + self.bw, y + self.bh, outline=col, width=width, tags=f"box{i}")
+            c.create_text(x + self.bw // 2, y - 12, text=f"SLOT {i+1}", fill=col,
+                          font=("Segoe UI", 10, "bold"), tags=f"box{i}")
+            st = getattr(self, "status", ["", "", ""])[i]
+            if st:
+                c.create_text(x + self.bw // 2, y + self.bh + 12, text=st,
+                              fill="#10b981" if "OK" in st else "#f59e0b",
+                              font=("Segoe UI", 8, "bold"), tags=f"box{i}")
+
+    def on_press(self, e):
+        sw = user32.GetSystemMetrics(0)
+        if sw // 2 - 190 <= e.x <= sw // 2 - 20 and 76 <= e.y <= 106:
+            return self.save()
+        if sw // 2 + 20 <= e.x <= sw // 2 + 190 and 76 <= e.y <= 106:
+            return self.destroy()
+        for i in range(2, -1, -1):
+            x, y = self.pos[i]
+            if x - 6 <= e.x <= x + self.bw + 6 and y - 22 <= e.y <= y + self.bh + 6:
+                self.selected = i
+                self.drag = (e.x - x, e.y - y)
+                self.draw()
+                return
+
+    def on_drag(self, e):
+        if self.drag:
+            dx, dy = self.drag
+            self.pos[self.selected] = [e.x - dx, e.y - dy]
+            self.draw()
+
+    def on_key(self, e):
+        step = 10 if (e.state & 0x1) else 1
+        moves = {"Left": (-step, 0), "Right": (step, 0), "Up": (0, -step), "Down": (0, step)}
+        if e.keysym in moves:
+            dx, dy = moves[e.keysym]
+            self.pos[self.selected][0] += dx
+            self.pos[self.selected][1] += dy
+            self.draw()
+        elif e.keysym in ("Return", "KP_Enter"):
+            self.save()
+        elif e.keysym == "Escape":
+            self.destroy()
+        elif e.keysym in ("1", "2", "3"):
+            self.selected = int(e.keysym) - 1
+            self.draw()
+
+    def live_test(self):
+        if not self.winfo_exists():
+            return
+        # Esconde os quadrados por um instante para ler os pixels reais do jogo
+        self.withdraw()
+        self.update_idletasks()
+        time.sleep(0.06)
+        old = config.get("miner", {}).get("slot_positions")
+        config.setdefault("miner", {})["slot_positions"] = [list(p) for p in self.pos]
+        self.status = []
+        for s in (1, 2, 3):
+            has, cnt = check_slot_durability(s)
+            self.status.append(f"VIDA OK ({cnt}px)" if has and cnt > 0 else "sem barra aqui")
+        if old is None:
+            config["miner"].pop("slot_positions", None)
+        else:
+            config["miner"]["slot_positions"] = old
+        self.deiconify()
+        self.attributes("-topmost", True)
+        self.focus_force()
+        self.draw()
+        self.after(900, self.live_test)
+
+    def save(self):
+        if "miner" not in config:
+            config["miner"] = {}
+        config["miner"]["slot_positions"] = [[int(x), int(y)] for x, y in self.pos]
+        config["miner"]["slot1_x"] = int(self.pos[0][0])
+        config["miner"]["slot1_y"] = int(self.pos[0][1] + self.bh // 2)
+        if len(self.pos) > 1:
+            config["miner"]["slot_spacing"] = int(self.pos[1][0] - self.pos[0][0])
+        save_config(config)
+        ui_queue.put(("LOG", "CALIBRAÇÃO", f"Quadrados salvos: {config['miner']['slot_positions']}", "green"))
+        self.on_save()
+        self.destroy()
+
+# -------------------------------------------------------------
 # Janela Modal de Calibração com Auto-Lock da Barra de Vida
 # -------------------------------------------------------------
 class SlotCalibrationDialog(tk.Toplevel):
@@ -1355,6 +1512,17 @@ class SlotCalibrationDialog(tk.Toplevel):
         # Painel Central
         body = tk.Frame(self, bg="#0f1117")
         body.pack(fill="both", expand=True, padx=12, pady=4)
+
+        # Card Método 0 (v1.3.0): quadrados arrastáveis sobre o jogo
+        c0 = tk.Frame(body, bg="#161922", bd=0, highlightthickness=1, highlightbackground="#059669")
+        c0.pack(fill="x", pady=3)
+        c0_in = tk.Frame(c0, bg="#161922")
+        c0_in.pack(fill="x", padx=10, pady=8)
+        tk.Label(c0_in, text="🟩 Método novo: 3 quadrados arrastáveis sobre o jogo (recomendado)", font=("Segoe UI", 9, "bold"), fg="#10b981", bg="#161922").pack(anchor="w")
+        tk.Label(c0_in, text="Abre 3 quadrados por cima do jogo. Arraste cada um até a barra de vida da ferramenta e salve.", font=("Segoe UI", 8), fg="#cbd5e1", bg="#161922").pack(anchor="w", pady=(2, 4))
+        tk.Button(c0_in, text="🟩 Abrir quadrados sobre o jogo", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669",
+                  activebackground="#047857", activeforeground="#ffffff", bd=0, padx=12, pady=5, cursor="hand2",
+                  command=self.open_drag_overlay).pack(anchor="w")
 
         # Card Método 1: Tecla F8 com Auto-Lock
         c1 = tk.Frame(body, bg="#161922", bd=0, highlightthickness=1, highlightbackground="#252a3a")
@@ -1442,6 +1610,15 @@ class SlotCalibrationDialog(tk.Toplevel):
             activebackground="#047857", activeforeground="#ffffff", bd=0, padx=16, pady=4, cursor="hand2", command=self.on_close
         )
         save_btn.pack(side="right")
+
+    def open_drag_overlay(self):
+        self.withdraw()
+        def done():
+            try:
+                self.deiconify(); self.lift(); self.test_detection()
+            except Exception:
+                pass
+        DragCalibrationOverlay(self.parent, done)
 
     def poll_f8(self):
         if not self.f8_active:
