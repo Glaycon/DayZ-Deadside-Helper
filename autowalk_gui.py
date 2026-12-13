@@ -35,7 +35,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -519,6 +519,12 @@ def check_slot_durability(slot_num):
     sh = user32.GetSystemMetrics(1)
 
     # Se não calibrado, tenta auto-detectar
+    if (x1 is None or y1 is None) and not miner_cfg.get("slot_positions"):
+        # Pré-definição proporcional (todas as telas têm a mesma proporção do HUD)
+        miner_cfg["slot_positions"] = preset_slot_positions(sw, sh)
+        miner_cfg["slot_box_w"] = max(30, int(SLOT_PRESET_W * sw))
+        miner_cfg["slot_box_h"] = max(8, int(SLOT_PRESET_H * sh))
+        save_config(config)
     if (x1 is None or y1 is None) and not miner_cfg.get("slot_positions"):
         auto_x, auto_y = auto_detect_slots_on_screen()
         if auto_x is not None and auto_y is not None:
@@ -1331,6 +1337,144 @@ class GameOverlay:
             self.row_stop["status"].config(text="PRONTO", fg="#64748b", bg="#171b26")
 
 # -------------------------------------------------------------
+# Calibração por print v1.5.0: captura a tela e ajusta no app
+# -------------------------------------------------------------
+# Pré-definição proporcional (medida no print 1600x900 do usuário):
+# barras de vida dos Slots 1/2/3 na parte inferior da tela.
+SLOT_PRESET = [(0.3406, 0.9844), (0.3844, 0.9844), (0.4281, 0.9844)]
+SLOT_PRESET_W = 0.0388
+SLOT_PRESET_H = 0.0133
+
+def preset_slot_positions(sw, sh):
+    return [[int(x * sw), int(y * sh)] for x, y in SLOT_PRESET]
+
+class PrintCalibrationDialog(tk.Toplevel):
+    """Captura um print da tela (jogo) e mostra dentro do app.
+    O usuário arrasta os 3 quadrados sobre o print; setas movem os 3 juntos."""
+    COLORS = ["#38bdf8", "#f59e0b", "#a78bfa"]
+
+    def __init__(self, parent, on_save_callback):
+        super().__init__(parent)
+        self.parent = parent
+        self.on_save = on_save_callback
+        self.title("🎯 Calibração por print — arraste os quadrados")
+        self.configure(bg="#0f1117")
+        self.transient(parent)
+        self.sw = user32.GetSystemMetrics(0); self.sh = user32.GetSystemMetrics(1)
+        self.scale = min(1100 / self.sw, 620 / self.sh)
+        self.cw, self.ch = int(self.sw * self.scale), int(self.sh * self.scale)
+        miner_cfg = config.get("miner", {})
+        positions = miner_cfg.get("slot_positions")
+        if positions and len(positions) >= 3 and all(positions[:3]):
+            self.pos = [[int(x), int(y)] for x, y in positions[:3]]
+        else:
+            self.pos = preset_slot_positions(self.sw, self.sh)
+        self.bw = int(miner_cfg.get("slot_box_w", 64)); self.bh = int(miner_cfg.get("slot_box_h", 18))
+        self.selected = 0; self.drag = None; self.photo = None
+        top = tk.Frame(self, bg="#161922"); top.pack(fill="x", padx=10, pady=8)
+        tk.Label(top, text="Arraste os quadrados até a barra de vida de cada ferramenta. Setas movem os 3 juntos (Shift=10px).",
+                 font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#161922").pack(side="left")
+        tk.Button(top, text="📸 Novo print (3s)", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#2563eb", bd=0,
+                  padx=10, pady=4, cursor="hand2", command=self.capture_delayed).pack(side="right", padx=4)
+        tk.Button(top, text="↺ Pré-definição", font=("Segoe UI", 8), fg="#cbd5e1", bg="#202534", bd=0,
+                  padx=10, pady=4, cursor="hand2", command=self.use_preset).pack(side="right", padx=4)
+        self.canvas = tk.Canvas(self, width=self.cw, height=self.ch, bg="#000000", highlightthickness=1, highlightbackground="#252a3a")
+        self.canvas.pack(padx=10, pady=4)
+        self.canvas.bind("<ButtonPress-1>", self.on_press)
+        self.canvas.bind("<B1-Motion>", self.on_drag)
+        self.canvas.bind("<ButtonRelease-1>", lambda e: setattr(self, "drag", None))
+        bottom = tk.Frame(self, bg="#0f1117"); bottom.pack(fill="x", padx=10, pady=8)
+        self.status_lbl = tk.Label(bottom, text="", font=("Segoe UI", 8), fg="#38bdf8", bg="#0f1117")
+        self.status_lbl.pack(side="left")
+        tk.Button(bottom, text="💾 Salvar e fechar", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669", bd=0,
+                  padx=16, pady=5, cursor="hand2", command=self.save).pack(side="right")
+        self.bind("<Key>", self.on_key)
+        self.capture_now()
+        self.focus_force()
+
+    def capture_delayed(self):
+        self.status_lbl.config(text="Volte pro jogo... print em 3s")
+        self.withdraw()
+        self.after(3000, self.capture_now)
+
+    def capture_now(self):
+        try:
+            shot = ImageGrab.grab()
+            self.shot = shot
+            small = shot.resize((self.cw, self.ch))
+            from PIL import ImageTk
+            self.photo = ImageTk.PhotoImage(small)
+        except Exception:
+            self.photo = None
+        self.deiconify(); self.lift(); self.focus_force()
+        self.draw(); self.live_test()
+
+    def use_preset(self):
+        self.pos = preset_slot_positions(self.sw, self.sh)
+        self.bw = max(30, int(SLOT_PRESET_W * self.sw)); self.bh = max(8, int(SLOT_PRESET_H * self.sh))
+        self.draw(); self.live_test()
+
+    def draw(self):
+        c = self.canvas; c.delete("all")
+        if self.photo:
+            c.create_image(0, 0, anchor="nw", image=self.photo)
+        for i, (x, y) in enumerate(self.pos):
+            cx, cy = x * self.scale, y * self.scale
+            w, h = max(18, self.bw * self.scale), max(8, self.bh * self.scale)
+            c.create_rectangle(cx, cy, cx + w, cy + h, outline=self.COLORS[i], width=3 if i == self.selected else 2)
+            c.create_text(cx + w / 2, cy - 10, text=f"SLOT {i+1}", fill=self.COLORS[i], font=("Segoe UI", 9, "bold"))
+
+    def on_press(self, e):
+        for i in range(2, -1, -1):
+            x, y = self.pos[i][0] * self.scale, self.pos[i][1] * self.scale
+            w, h = max(18, self.bw * self.scale), max(8, self.bh * self.scale)
+            if x - 6 <= e.x <= x + w + 6 and y - 20 <= e.y <= y + h + 6:
+                self.selected = i; self.drag = (e.x - x, e.y - y); self.draw(); return
+
+    def on_drag(self, e):
+        if self.drag:
+            dx, dy = self.drag
+            nx = (e.x - dx) / self.scale; ny = (e.y - dy) / self.scale
+            mx, my = nx - self.pos[self.selected][0], ny - self.pos[self.selected][1]
+            self.pos = [[x + mx, y + my] for x, y in self.pos]
+            self.draw()
+
+    def on_key(self, e):
+        step = 10 if (e.state & 0x1) else 1
+        moves = {"Left": (-step, 0), "Right": (step, 0), "Up": (0, -step), "Down": (0, step)}
+        if e.keysym in moves:
+            dx, dy = moves[e.keysym]
+            self.pos = [[x + dx, y + dy] for x, y in self.pos]
+            self.draw(); self.live_test()
+        elif e.keysym in ("Return", "KP_Enter"):
+            self.save()
+        elif e.keysym == "Escape":
+            self.destroy()
+
+    def live_test(self):
+        # Testa a leitura no print capturado (sem tocar no jogo)
+        try:
+            res = []
+            for i, (x, y) in enumerate(self.pos, 1):
+                box = self.shot.crop((int(x), int(y), int(x + self.bw), int(y + self.bh)))
+                arr = np.array(box); r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+                cnt = int(np.sum(((g > 85) & (b < 75)) | ((r > 110) & (b < 75))))
+                res.append(f"Slot {i}: {'VIDA OK' if cnt >= 6 else 'sem barra'} ({cnt}px)")
+            self.status_lbl.config(text=" | ".join(res))
+        except Exception:
+            pass
+
+    def save(self):
+        config.setdefault("miner", {})["slot_positions"] = [[int(x), int(y)] for x, y in self.pos]
+        config["miner"]["slot_box_w"] = int(self.bw); config["miner"]["slot_box_h"] = int(self.bh)
+        config["miner"]["slot1_x"] = int(self.pos[0][0])
+        config["miner"]["slot1_y"] = int(self.pos[0][1] + self.bh // 2)
+        config["miner"]["slot_spacing"] = int(self.pos[1][0] - self.pos[0][0])
+        save_config(config)
+        ui_queue.put(("LOG", "CALIBRAÇÃO", f"Quadrados salvos pelo print: {config['miner']['slot_positions']}", "green"))
+        self.on_save(); self.destroy()
+
+# -------------------------------------------------------------
 # Calibração visual v1.3.0: 3 quadrados arrastáveis sobre o jogo
 # -------------------------------------------------------------
 class DragCalibrationOverlay(tk.Toplevel):
@@ -1537,11 +1681,11 @@ class SlotCalibrationDialog(tk.Toplevel):
         c0.pack(fill="x", pady=3)
         c0_in = tk.Frame(c0, bg="#161922")
         c0_in.pack(fill="x", padx=10, pady=8)
-        tk.Label(c0_in, text="🟩 Método novo: 3 quadrados arrastáveis sobre o jogo (recomendado)", font=("Segoe UI", 9, "bold"), fg="#10b981", bg="#161922").pack(anchor="w")
-        tk.Label(c0_in, text="Abre 3 quadrados por cima do jogo. Arraste cada um até a barra de vida da ferramenta e salve.", font=("Segoe UI", 8), fg="#cbd5e1", bg="#161922").pack(anchor="w", pady=(2, 4))
-        tk.Button(c0_in, text="🟩 Abrir quadrados sobre o jogo", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669",
+        tk.Label(c0_in, text="📸 Método novo: calibrar pelo print dentro do app (recomendado)", font=("Segoe UI", 9, "bold"), fg="#10b981", bg="#161922").pack(anchor="w")
+        tk.Label(c0_in, text="O app tira um print do jogo e você arrasta os 3 quadrados aqui dentro, sem overlay no jogo. Já vem pré-definido.", font=("Segoe UI", 8), fg="#cbd5e1", bg="#161922").pack(anchor="w", pady=(2, 4))
+        tk.Button(c0_in, text="📸 Calibrar pelo print", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669",
                   activebackground="#047857", activeforeground="#ffffff", bd=0, padx=12, pady=5, cursor="hand2",
-                  command=self.open_drag_overlay).pack(anchor="w")
+                  command=self.open_print_calib).pack(anchor="w")
 
         # Card Método 1: Tecla F8 com Auto-Lock
         c1 = tk.Frame(body, bg="#161922", bd=0, highlightthickness=1, highlightbackground="#252a3a")
@@ -1630,14 +1774,13 @@ class SlotCalibrationDialog(tk.Toplevel):
         )
         save_btn.pack(side="right")
 
-    def open_drag_overlay(self):
-        self.withdraw()
+    def open_print_calib(self):
         def done():
             try:
-                self.deiconify(); self.lift(); self.test_detection()
+                self.lift(); self.test_detection()
             except Exception:
                 pass
-        DragCalibrationOverlay(self.parent, done)
+        PrintCalibrationDialog(self.parent, done)
 
     def poll_f8(self):
         if not self.f8_active:
