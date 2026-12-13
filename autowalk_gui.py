@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.8.2"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
@@ -1960,9 +1960,14 @@ class SlotCalibrationDialog(tk.Toplevel):
         save_btn.pack(side="right")
 
     def open_print_calib(self):
+        debug_log("open_print_calib: liberando grab modal e abrindo ajustar/testar")
+        try:
+            self.grab_release()
+        except Exception:
+            pass
         def done():
             try:
-                self.lift(); self.test_detection()
+                self.grab_set(); self.lift(); self.test_detection()
             except Exception:
                 pass
         OverlayCalibrationDialog(self.parent, done)
