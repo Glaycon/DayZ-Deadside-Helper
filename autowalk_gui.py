@@ -36,7 +36,41 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.8.1"
+# --- Log de depuração (arquivo + janela CMD) ---
+import traceback as _tb
+def _log_path():
+    base = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, "helper_debug.log")
+def debug_log(msg):
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    try:
+        with open(_log_path(), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+    try:
+        print(line, flush=True)
+    except Exception:
+        pass
+def open_log_console():
+    try:
+        ctypes.windll.kernel32.AllocConsole()
+        sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+        sys.stderr = sys.stdout
+        ctypes.windll.kernel32.SetConsoleTitleW(f"Helper v{APP_VERSION} - LOG")
+    except Exception as e:
+        debug_log(f"Falha ao abrir console: {e}")
+    debug_log(f"=== LOG ABERTO v{APP_VERSION} | log em {_log_path()} ===")
+    try:
+        with open(_log_path(), encoding="utf-8") as f:
+            print("".join(f.readlines()[-40:]))
+    except Exception:
+        pass
+def _excepthook(exc, val, tb):
+    debug_log("ERRO NÃO TRATADO:\n" + "".join(_tb.format_exception(exc, val, tb)))
+sys.excepthook = _excepthook
+
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -1344,6 +1378,7 @@ class SquaresOverlay:
     """3 janelinhas iguais ao HUD (alpha + click-through), uma por slot."""
     COLORS = ["#38bdf8", "#f59e0b", "#a78bfa"]
     def __init__(self, parent):
+        debug_log(f"SquaresOverlay: criando 3 janelinhas, parent={parent}")
         self.parent = parent
         self.wins = []
         for i in range(3):
@@ -1362,14 +1397,18 @@ class SquaresOverlay:
                 style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
                 user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
                     style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
-            except Exception:
-                pass
+            except Exception as e:
+                debug_log(f"SquaresOverlay slot {i+1}: erro no estilo click-through: {e}")
             self.wins.append(win)
+            debug_log(f"SquaresOverlay slot {i+1}: janela criada id={win.winfo_id()}")
     def show_squares(self, pos, bw, bh):
+        debug_log(f"show_squares pos={pos} bw={bw} bh={bh} tela={user32.GetSystemMetrics(0)}x{user32.GetSystemMetrics(1)}")
         for win, (x, y) in zip(self.wins, pos):
             win.geometry(f"{int(bw)}x{max(26, int(bh) + 14)}+{int(x)}+{int(y) - 14}")
             win.attributes("-topmost", True)
             win.lift()
+            win.update_idletasks()
+            debug_log(f"  janela em {win.winfo_x()},{win.winfo_y()} {win.winfo_width()}x{win.winfo_height()} visivel={win.winfo_viewable()}")
     def destroy(self):
         for win in self.wins:
             try:
@@ -1385,7 +1424,7 @@ class OverlayCalibrationDialog(tk.Toplevel):
         self.parent = parent; self.on_save = on_save_callback
         self.title("🎯 Calibração — ajustar e testar")
         self.configure(bg="#0f1117"); self.transient(parent)
-        self.geometry("460x340")
+        self.geometry("520x400")
         self.sw = user32.GetSystemMetrics(0); self.sh = user32.GetSystemMetrics(1)
         miner_cfg = config.get("miner", {})
         positions = miner_cfg.get("slot_positions")
@@ -1419,6 +1458,8 @@ class OverlayCalibrationDialog(tk.Toplevel):
                   padx=12, pady=6, cursor="hand2", command=self.use_preset).pack(side="left", padx=4)
         tk.Button(btns, text="💾 Salvar", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669", bd=0,
                   padx=14, pady=6, cursor="hand2", command=self.save).pack(side="left", padx=4)
+        tk.Button(self, text="🖥️ Abrir log (CMD)", font=("Segoe UI", 8), fg="#cbd5e1", bg="#202534", bd=0,
+                  padx=10, pady=4, cursor="hand2", command=open_log_console).pack(pady=(0, 8))
         self.bind("<Key>", self.on_key)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.update_lbl(); self.focus_force()
@@ -1439,6 +1480,12 @@ class OverlayCalibrationDialog(tk.Toplevel):
         elif e.keysym == "Escape":
             self.close()
     def toggle_overlay(self):
+        debug_log(f"toggle_overlay clicado, overlay atual={self.overlay is not None}, pos={self.pos}")
+        try:
+            self._toggle_overlay()
+        except Exception:
+            debug_log("ERRO toggle_overlay:\n" + _tb.format_exc())
+    def _toggle_overlay(self):
         if self.overlay:
             self.overlay.destroy(); self.overlay = None
             self.test_btn.config(text="👁️ Testar (mostrar quadrados)", bg="#2563eb")
@@ -3454,6 +3501,7 @@ atexit.register(lambda: _aplicar_brilho(False, 0))
 # Ponto de Entrada
 # -------------------------------------------------------------
 def main():
+    debug_log(f"=== Helper v{APP_VERSION} iniciado ===")
     threading.Thread(target=_brilho_loop, daemon=True).start()
     root = tk.Tk()
     app = ModernGUI(root)
