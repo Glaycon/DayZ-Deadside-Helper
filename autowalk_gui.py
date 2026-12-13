@@ -9,6 +9,7 @@ Controles Visuais, Teclas de Atalho Customizáveis (Teclado + Mouse), Kill-Switc
 - Brilho Maximo (calibracao de cores) com tecla configuravel e status no HUD
 - Sistema Completo de Salvamento de Configurações (config.json) com Botão Dedicado
 - Função de Emergência "PARAR TUDO" (Kill-Switch) com Tecla ou Botão do Mouse Dedicado
+- Atualização automática via GitHub Releases (configurável na tela)
 """
 
 import os
@@ -21,12 +22,23 @@ import json
 import copy
 import queue
 import threading
+import urllib.request
+import urllib.error
+import subprocess
+import tempfile
+import shutil
+from tkinter import messagebox
 from ctypes import wintypes
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
+
+APP_VERSION = "1.1.0"
+GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
+UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
 
 # -------------------------------------------------------------
 # Constantes do Windows (Virtual Keys e Scan Codes DirectInput)
@@ -124,7 +136,10 @@ DEFAULT_CONFIG = {
         "custom_x": None,
         "custom_y": None
     },
-    "fishing_mode": "semi"
+    "fishing_mode": "semi",
+    "updates": {
+        "auto_check": True
+    }
 }
 
 def get_config_path():
@@ -169,6 +184,56 @@ def save_config(cfg):
         print(f"Erro ao salvar config.json: {e}")
 
 config = load_config()
+
+# -------------------------------------------------------------
+# Atualização automática (GitHub Releases)
+# -------------------------------------------------------------
+def _parse_version(v):
+    try:
+        return tuple(int(x) for x in str(v).strip().lstrip("vV").split(".") if x.isdigit())
+    except Exception:
+        return (0,)
+
+def check_for_update():
+    """Retorna (versao_nova, url_download) ou None se já estiver atualizado/sem rede."""
+    try:
+        req = urllib.request.Request(UPDATE_API_URL, headers={"User-Agent": f"DayZ-Deadside-Helper/{APP_VERSION}", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        latest = data.get("tag_name", "")
+        if _parse_version(latest) <= _parse_version(APP_VERSION):
+            return None
+        for asset in data.get("assets", []):
+            if asset.get("name") == UPDATE_ASSET_NAME:
+                return (latest.lstrip("vV"), asset.get("browser_download_url"))
+        return None
+    except Exception:
+        return None
+
+def download_and_apply_update(url):
+    """Baixa o novo .exe e agenda a troca via script auxiliar, reiniciando o app."""
+    if not getattr(sys, "frozen", False):
+        return False, "Atualização automática só funciona no .exe compilado."
+    try:
+        current_exe = os.path.abspath(sys.executable)
+        tmp_dir = tempfile.mkdtemp(prefix="helper_update_")
+        new_exe = os.path.join(tmp_dir, UPDATE_ASSET_NAME)
+        req = urllib.request.Request(url, headers={"User-Agent": f"DayZ-Deadside-Helper/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=120) as resp, open(new_exe, "wb") as f:
+            shutil.copyfileobj(resp, f)
+        if os.path.getsize(new_exe) < 1000000:
+            return False, "Download incompleto, atualização cancelada."
+        bat = os.path.join(tmp_dir, "atualizar.bat")
+        with open(bat, "w", encoding="utf-8") as f:
+            f.write("@echo off\r\n")
+            f.write("timeout /t 2 /nobreak >nul\r\n")
+            f.write(f'copy /Y "{new_exe}" "{current_exe}" >nul\r\n')
+            f.write(f'start "" "{current_exe}"\r\n')
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000)
+        return True, "Atualização baixada. O Helper vai reiniciar atualizado."
+    except Exception as e:
+        return False, f"Falha ao atualizar: {e}"
+
 
 # -------------------------------------------------------------
 # Estruturas da API do Windows (SendInput, Point & Monitor)
@@ -1620,6 +1685,21 @@ class KeyConfigDialog(tk.Toplevel):
         self.dlg_alpha_scale.set(int(state["overlay_alpha"] * 100))
         self.dlg_alpha_scale.pack(side="left", padx=(2, 6), pady=3)
 
+
+        # Card de Atualizações Automáticas
+        upd_card = tk.Frame(self, bg="#161922", bd=0, highlightthickness=1, highlightbackground="#252a3a")
+        upd_card.pack(fill="x", padx=12, pady=(0, 4))
+        upd_inner = tk.Frame(upd_card, bg="#161922")
+        upd_inner.pack(fill="x", padx=10, pady=6)
+        tk.Label(upd_inner, text=f"🔄 Atualizações Automáticas (versão atual v{APP_VERSION})", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#161922").pack(side="left")
+        self.dlg_auto_update_var = tk.BooleanVar(value=config.get("updates", {}).get("auto_check", True))
+        tk.Checkbutton(upd_inner, text="Verificar ao abrir", variable=self.dlg_auto_update_var, command=self.on_dlg_toggle_auto_update,
+            font=("Segoe UI", 8, "bold"), fg="#10b981", selectcolor="#161922", activebackground="#161922",
+            activeforeground="#ffffff", bg="#161922", bd=0).pack(side="right")
+        tk.Button(upd_inner, text="Verificar agora", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#2563eb",
+            activebackground="#1d4ed8", activeforeground="#ffffff", bd=0, padx=8, pady=2, cursor="hand2",
+            command=self.on_dlg_check_update_now).pack(side="right", padx=(0, 8))
+
         # 3. Barra de Atalhos Rápidos de Mouse
         mouse_box = tk.Frame(self, bg="#13161e", bd=0, highlightthickness=1, highlightbackground="#1f2330")
         mouse_box.pack(fill="x", padx=12, pady=(0, 4))
@@ -1724,6 +1804,30 @@ class KeyConfigDialog(tk.Toplevel):
             activebackground="#047857", activeforeground="#ffffff", bd=0, padx=14, pady=4, cursor="hand2", command=self.on_close
         )
         close_btn.pack(side="right")
+
+
+    def on_dlg_toggle_auto_update(self):
+        config.setdefault("updates", {})["auto_check"] = self.dlg_auto_update_var.get()
+        save_config(config)
+        self.status_lbl.config(text="🔄 Verificação automática de atualização " + ("ATIVADA." if self.dlg_auto_update_var.get() else "DESATIVADA."), fg="#10b981")
+
+    def on_dlg_check_update_now(self):
+        self.status_lbl.config(text="🔄 Verificando atualização no GitHub...", fg="#38bdf8")
+        def worker():
+            result = check_for_update()
+            def done():
+                if not result:
+                    self.status_lbl.config(text=f"✅ Você já está na versão mais recente (v{APP_VERSION}).", fg="#10b981")
+                    return
+                version, url = result
+                if messagebox.askyesno("Atualização disponível", f"Nova versão v{version} disponível (atual v{APP_VERSION}).\n\nBaixar e atualizar agora? O Helper vai reiniciar.", parent=self):
+                    ok, msg = download_and_apply_update(url)
+                    messagebox.showinfo("Atualização", msg, parent=self)
+                    if ok:
+                        self.parent.destroy()
+                        sys.exit(0)
+            self.after(0, done)
+        threading.Thread(target=worker, daemon=True).start()
 
     def on_dlg_toggle_overlay(self):
         state["overlay_enabled"] = self.dlg_ov_enabled_var.get()
@@ -1961,7 +2065,7 @@ class KeyConfigDialog(tk.Toplevel):
 class ModernGUI:
     def __init__(self, root):
         self.root = root
-        self.root.title("DayZ & Deadside Multi-Tool")
+        self.root.title(f"DayZ & Deadside Multi-Tool v{APP_VERSION}")
         self.root.geometry("580x880")
         self.root.minsize(560, 800)
         self.root.configure(bg="#0f1117")
@@ -1986,6 +2090,8 @@ class ModernGUI:
         self.root.after(30, self.process_queue)
         self.root.after(1000, self.monitor_tracker_loop)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        if config.get("updates", {}).get("auto_check", True):
+            threading.Thread(target=self._auto_update_check, daemon=True).start()
 
     def setup_styles(self):
         style = ttk.Style()
@@ -2006,7 +2112,7 @@ class ModernGUI:
         title_lbl = tk.Label(title_box, text="DAYZ & DEADSIDE HELPER", font=("Segoe UI", 12, "bold"), fg="#ffffff", bg="#161922")
         title_lbl.pack(anchor="w")
 
-        subtitle_lbl = tk.Label(title_box, text="Auto-Walk ● Auto-Sprint ● Auto-Miner (Auto-Swap) ● Pesca ● HUD ● Kill-Switch", font=("Segoe UI", 8), fg="#9ca3af", bg="#161922")
+        subtitle_lbl = tk.Label(title_box, text=f"v{APP_VERSION} ● Auto-Walk ● Auto-Sprint ● Auto-Miner (Auto-Swap) ● Pesca ● HUD ● Kill-Switch", font=("Segoe UI", 8), fg="#9ca3af", bg="#161922")
         subtitle_lbl.pack(anchor="w")
 
         right_box = tk.Frame(header_content, bg="#161922")
@@ -2125,6 +2231,27 @@ class ModernGUI:
         self.reset_btn.pack(side="left")
 
         self.add_log("CONFIG", "Configurações carregadas com sucesso de config.json.", "green")
+
+
+    def _auto_update_check(self):
+        result = check_for_update()
+        if not result:
+            return
+        version, url = result
+        def prompt():
+            self.add_log("UPDATE", f"🔄 Nova versão v{version} disponível (atual v{APP_VERSION}).", "cyan")
+            if messagebox.askyesno("Atualização disponível", f"Nova versão v{version} disponível (atual v{APP_VERSION}).\n\nBaixar e atualizar agora? O Helper vai reiniciar.", parent=self.root):
+                self.add_log("UPDATE", "⬇️ Baixando atualização...", "cyan")
+                def dl():
+                    ok, msg = download_and_apply_update(url)
+                    def done():
+                        self.add_log("UPDATE", msg, "green" if ok else "red")
+                        if ok:
+                            self.root.destroy()
+                            sys.exit(0)
+                    self.root.after(0, done)
+                threading.Thread(target=dl, daemon=True).start()
+        self.root.after(0, prompt)
 
     def manual_save_config(self):
         save_config(config)
