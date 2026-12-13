@@ -22,6 +22,7 @@ import json
 import copy
 import queue
 import threading
+import webbrowser
 import urllib.request
 import urllib.error
 import subprocess
@@ -35,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -2148,7 +2149,7 @@ class KeyConfigDialog(tk.Toplevel):
         tk.Label(ov_line2, text="Opacidade:", font=("Segoe UI", 8), fg="#9ca3af", bg="#13161e").pack(side="left", padx=(8, 2), pady=3)
         self.dlg_alpha_scale = tk.Scale(
             ov_line2, from_=50, to=95, orient="horizontal", showvalue=0, command=self.on_dlg_alpha_change,
-            bg="#13161e", fg="#38bdf8", highlightthickness=0, bd=0, length=55, sliderrelief="flat", activebackground="#0284c7"
+            bg="#13161e", fg="#38bdf8", troughcolor="#1f2330", highlightthickness=0, bd=0, length=55, sliderrelief="flat", activebackground="#0284c7"
         )
         self.dlg_alpha_scale.set(int(state["overlay_alpha"] * 100))
         self.dlg_alpha_scale.pack(side="left", padx=(2, 6), pady=3)
@@ -2534,8 +2535,8 @@ class ModernGUI:
     def __init__(self, root):
         self.root = root
         self.root.title(f"DayZ & Deadside Multi-Tool v{APP_VERSION}")
-        self.root.geometry("580x880")
-        self.root.minsize(560, 800)
+        self.root.geometry("840x920")
+        self.root.minsize(800, 840)
         self.root.configure(bg="#0f1117")
 
         self.setup_styles()
@@ -2580,7 +2581,7 @@ class ModernGUI:
         title_lbl = tk.Label(title_box, text="DAYZ & DEADSIDE HELPER", font=("Segoe UI", 12, "bold"), fg="#ffffff", bg="#161922")
         title_lbl.pack(anchor="w")
 
-        subtitle_lbl = tk.Label(title_box, text=f"v{APP_VERSION} ● Auto-Walk ● Auto-Sprint ● Auto-Miner (Auto-Swap) ● Pesca ● HUD ● Kill-Switch", font=("Segoe UI", 8), fg="#9ca3af", bg="#161922")
+        subtitle_lbl = tk.Label(title_box, text=f"v{APP_VERSION}  ·  Walk · Sprint · Miner · Pesca · HUD · Visão Noturna", font=("Segoe UI", 8), fg="#9ca3af", bg="#161922")
         subtitle_lbl.pack(anchor="w")
 
         right_box = tk.Frame(header_content, bg="#161922")
@@ -2597,7 +2598,10 @@ class ModernGUI:
             top_btns, text="💾 Salvar Config", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#059669",
             activebackground="#047857", activeforeground="#ffffff", bd=0, padx=8, pady=2, cursor="hand2", command=self.manual_save_config
         )
-        self.btn_save_config.pack(side="left")
+        self.btn_save_config.pack(side="left", padx=(0, 4))
+        tk.Button(top_btns, text="🐙 GitHub", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#24292f",
+                  activebackground="#32383f", activeforeground="#ffffff", bd=0, padx=8, pady=2, cursor="hand2",
+                  command=lambda: webbrowser.open("https://github.com/Glaycon/DayZ-Deadside-Helper")).pack(side="left")
 
         self.btn_config_header = tk.Button(
             right_box, text="⚙️ Configurações Gerais", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#2563eb",
@@ -2691,6 +2695,10 @@ class ModernGUI:
             activebackground="#2d3748", activeforeground="#ffffff", bd=0, padx=8, pady=2, cursor="hand2", command=self.open_key_config_dialog
         )
         self.btn_config_footer.pack(side="left", padx=(0, 6))
+        gh_lbl = tk.Label(footer_right, text="github.com/Glaycon/DayZ-Deadside-Helper", font=("Segoe UI", 8, "underline"),
+                          fg="#38bdf8", bg="#0f1117", cursor="hand2")
+        gh_lbl.pack(side="left", padx=(0, 10))
+        gh_lbl.bind("<Button-1>", lambda e: webbrowser.open("https://github.com/Glaycon/DayZ-Deadside-Helper"))
 
         stop_name = config["hotkeys"]["stop_all"]["name"]
         self.reset_btn = tk.Button(
@@ -2852,8 +2860,8 @@ class ModernGUI:
         cur_cps = float(config.get("miner", {}).get("cps", 2.2))
         self.miner_speed_scale = tk.Scale(
             s_line1, from_=1.0, to=12.0, resolution=0.2, orient="horizontal", showvalue=0,
-            command=self.on_miner_speed_change, bg="#13161e", fg="#38bdf8", highlightthickness=0,
-            bd=0, length=125, sliderrelief="flat", activebackground="#0284c7"
+            command=self.on_miner_speed_change, bg="#13161e", fg="#38bdf8", troughcolor="#1f2330", highlightthickness=0,
+            bd=0, length=320, sliderrelief="flat", activebackground="#0284c7"
         )
         self.miner_speed_scale.set(cur_cps)
         self.miner_speed_scale.pack(side="left", padx=(2, 6))
@@ -2862,7 +2870,7 @@ class ModernGUI:
         self.miner_speed_val_lbl = tk.Label(s_line1, text=f"{cur_cps:.1f} CPS (~{ms_init}ms)", font=("Segoe UI", 8, "bold"), fg="#38bdf8", bg="#13161e")
         self.miner_speed_val_lbl.pack(side="left", padx=(0, 6))
 
-        self.miner_alert_lbl = tk.Label(speed_bar, text="", font=("Segoe UI", 7, "bold"), padx=6, pady=1)
+        self.miner_alert_lbl = tk.Label(speed_bar, text="", font=("Segoe UI", 7, "bold"), padx=6, pady=1, wraplength=740, justify="left", anchor="w")
         self.miner_alert_lbl.pack(fill="x", padx=6, pady=(1, 2))
         self.update_miner_warning(cur_cps)
 
@@ -3117,7 +3125,7 @@ class ModernGUI:
 
         self.alpha_scale = tk.Scale(
             line2, from_=50, to=95, orient="horizontal", showvalue=0, command=self.on_alpha_change,
-            bg="#13161e", fg="#38bdf8", highlightthickness=0, bd=0, length=55, sliderrelief="flat", activebackground="#0284c7"
+            bg="#13161e", fg="#38bdf8", troughcolor="#1f2330", highlightthickness=0, bd=0, length=55, sliderrelief="flat", activebackground="#0284c7"
         )
         self.alpha_scale.set(int(state["overlay_alpha"] * 100))
         self.alpha_scale.pack(side="left", padx=(2, 6), pady=3)
@@ -3232,7 +3240,7 @@ class ModernGUI:
             val_lbl.pack(side="right")
             tk.Scale(row, from_=0, to=100, resolution=5, orient="horizontal", showvalue=0, variable=var,
                      command=lambda v, k=key, l=val_lbl: self.on_brilho_pct_change(k, v, l),
-                     bg="#13161e", fg="#facc15", highlightthickness=0, bd=0, sliderrelief="flat",
+                     bg="#13161e", fg="#facc15", troughcolor="#1f2330", highlightthickness=0, bd=0, sliderrelief="flat",
                      activebackground="#a16207").pack(side="left", fill="x", expand=True, padx=4)
 
     def on_brilho_pct_change(self, key, val, lbl):
