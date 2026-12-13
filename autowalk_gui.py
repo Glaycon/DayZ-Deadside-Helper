@@ -35,7 +35,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -129,7 +129,8 @@ DEFAULT_CONFIG = {
         "slot_spacing": 72,           # Distância entre slots no Deadside
         "slot_positions": None,       # [[x,y],[x,y],[x,y]] dos quadrados arrastáveis (v1.3.0)
         "slot_box_w": 64,             # Largura do quadrado de leitura
-        "slot_box_h": 18              # Altura do quadrado de leitura
+        "slot_box_h": 18,             # Altura do quadrado de leitura
+        "mode": "click"               # 'click' = clicando | 'hold' = botão pressionado
     },
     "overlay": {
         "enabled": True,
@@ -138,6 +139,10 @@ DEFAULT_CONFIG = {
         "alpha": 0.82,
         "custom_x": None,
         "custom_y": None
+    },
+    "brightness": {
+        "min_pct": 0,                 # Brilho mínimo da Visão Noturna (%)
+        "max_pct": 100                # Brilho máximo da Visão Noturna (%)
     },
     "fishing_mode": "semi",
     "updates": {
@@ -703,6 +708,8 @@ def miner_worker():
                             state["miner_active_slot"] = current_slot
                             ui_queue.put(("UPDATE_SLOT", current_slot))
 
+                            mouse_up()
+                            state["miner_holding"] = False
                             equip_slot(current_slot)
                             time.sleep(1.0)  # Tempo da animação de puxar arma no jogo
                         else:
@@ -715,6 +722,17 @@ def miner_worker():
                             was_clicking = False
                             time.sleep(0.5)
                             continue
+
+            # Modo pressionado (v1.4.0): segura o botão, só solta p/ trocar de slot
+            if miner_cfg.get("mode", "click") == "hold":
+                if not state.get("miner_holding"):
+                    mouse_down()
+                    state["miner_holding"] = True
+                time.sleep(0.25)
+                continue
+            elif state.get("miner_holding"):
+                mouse_up()
+                state["miner_holding"] = False
 
             # Ritmo de clique com velocidade customizada
             cps = float(miner_cfg.get("cps", 2.2))
@@ -739,6 +757,8 @@ def miner_worker():
         else:
             if was_clicking:
                 was_clicking = False
+                mouse_up()
+                state["miner_holding"] = False
                 state["miner_active_slot"] = 1
                 ui_queue.put(("UPDATE_SLOT", 1))
             time.sleep(0.02)
@@ -2345,8 +2365,9 @@ class ModernGUI:
         # CARD 5: Visao Noturna
         self.card_brilho, self.badge_brilho, self.btn_brilho, self.hotkey_badge_brilho = self.create_feature_card(
             cards_container, icon="🌙", title="Visão Noturna", hotkey=config["hotkeys"].get("brightness", {}).get("name", "9 Numpad"),
-            desc="Enxerga no escuro; aperte de novo p/ voltar ao padrão.", toggle_command=self.toggle_brilho
+            desc="Alterna entre o brilho mínimo e o máximo que você regular abaixo.", toggle_command=self.toggle_brilho
         )
+        self.create_brightness_sliders(cards_container)
 
         # 3. OVERLAY SETTINGS CARD (HUD SOBRE O JOGO)
         self.create_overlay_settings_card(cards_container)
@@ -2573,6 +2594,16 @@ class ModernGUI:
         self.miner_alert_lbl.pack(fill="x", padx=6, pady=(1, 2))
         self.update_miner_warning(cur_cps)
 
+        # Modo de mineração (v1.4.0): clicando ou pressionado
+        mode_row = tk.Frame(speed_bar, bg="#13161e")
+        mode_row.pack(fill="x", padx=6, pady=(1, 3))
+        tk.Label(mode_row, text="🖱️ Modo:", font=("Segoe UI", 8, "bold"), fg="#cbd5e1", bg="#13161e").pack(side="left", padx=(0, 4))
+        self.miner_mode_var = tk.StringVar(value=config.get("miner", {}).get("mode", "click"))
+        for val, txt in (("click", "Clicando"), ("hold", "Pressionado")):
+            tk.Radiobutton(mode_row, text=txt, value=val, variable=self.miner_mode_var, command=self.on_miner_mode_change,
+                           font=("Segoe UI", 8), fg="#38bdf8", selectcolor="#13161e", activebackground="#13161e",
+                           activeforeground="#ffffff", bg="#13161e", bd=0).pack(side="left", padx=2)
+
         # 3. Barra de Troca Automática de Slots (1 ➔ 2 ➔ 3)
         swap_bar = tk.Frame(inner, bg="#11141c", bd=0, highlightthickness=1, highlightbackground="#1f2330")
         swap_bar.pack(fill="x", pady=(3, 0), padx=2)
@@ -2618,6 +2649,11 @@ class ModernGUI:
         self.calib_info_lbl.pack(side="right", padx=(0, 6))
 
         return card, badge, btn, hotkey_badge
+
+    def on_miner_mode_change(self):
+        config.setdefault("miner", {})["mode"] = self.miner_mode_var.get()
+        save_config(config)
+        self.add_log("MINERADOR", f"Modo de mineração: {'pressionado' if self.miner_mode_var.get()=='hold' else 'clicando'}", "cyan")
 
     def on_toggle_auto_swap(self):
         if "miner" not in config:
@@ -2911,6 +2947,29 @@ class ModernGUI:
     def toggle_topmost(self):
         self.root.attributes("-topmost", self.pin_var.get())
 
+    def create_brightness_sliders(self, parent):
+        bar = tk.Frame(parent, bg="#13161e", bd=0, highlightthickness=1, highlightbackground="#1f2330")
+        bar.pack(fill="x", pady=(0, 4), padx=2)
+        bcfg = config.get("brightness", {})
+        self.brilho_min_var = tk.IntVar(value=int(bcfg.get("min_pct", 0)))
+        self.brilho_max_var = tk.IntVar(value=int(bcfg.get("max_pct", 100)))
+        for label, var, key in (("🌙 Mínimo:", self.brilho_min_var, "min_pct"), ("☀️ Máximo:", self.brilho_max_var, "max_pct")):
+            row = tk.Frame(bar, bg="#13161e"); row.pack(fill="x", padx=6, pady=1)
+            tk.Label(row, text=label, font=("Segoe UI", 8, "bold"), fg="#cbd5e1", bg="#13161e", width=10, anchor="w").pack(side="left")
+            val_lbl = tk.Label(row, text=f"{var.get()}%", font=("Segoe UI", 8, "bold"), fg="#facc15", bg="#13161e", width=5)
+            val_lbl.pack(side="right")
+            tk.Scale(row, from_=0, to=100, resolution=5, orient="horizontal", showvalue=0, variable=var,
+                     command=lambda v, k=key, l=val_lbl: self.on_brilho_pct_change(k, v, l),
+                     bg="#13161e", fg="#facc15", highlightthickness=0, bd=0, sliderrelief="flat",
+                     activebackground="#a16207").pack(side="left", fill="x", expand=True, padx=4)
+
+    def on_brilho_pct_change(self, key, val, lbl):
+        pct = int(float(val))
+        config.setdefault("brightness", {})[key] = pct
+        save_config(config)
+        lbl.config(text=f"{pct}%")
+        _aplicar_brilho(globals().get("_brilho_ativo", False))
+
     def toggle_brilho(self):
         alternar_brilho()
         self.update_badges()
@@ -3073,10 +3132,14 @@ VK_NUMPAD9 = 0x69
 _brilho_ativo = False
 class _GammaRamp(ctypes.Structure):
     _fields_ = [("Red", ctypes.c_ushort*256), ("Green", ctypes.c_ushort*256), ("Blue", ctypes.c_ushort*256)]
-def _aplicar_brilho(ativo):
+def _aplicar_brilho(ativo, pct=None):
+    if pct is None:
+        bcfg = config.get("brightness", {})
+        pct = bcfg.get("max_pct", 100) if ativo else bcfg.get("min_pct", 0)
+    expo = 1.0 - 0.60 * (max(0, min(100, float(pct))) / 100.0)
     ramp = _GammaRamp()
     for i in range(256):
-        v = (i/255.0)**0.40 if ativo else i/255.0
+        v = (i/255.0)**expo
         x = min(65535, int(v*65535))
         ramp.Red[i]=x; ramp.Green[i]=x; ramp.Blue[i]=x
     dc = ctypes.windll.user32.GetDC(0)
@@ -3097,7 +3160,7 @@ def _brilho_loop():
             alternar_brilho()
         anterior=atual
         time.sleep(0.05)
-atexit.register(lambda: _aplicar_brilho(False))
+atexit.register(lambda: _aplicar_brilho(False, 0))
 
 # -------------------------------------------------------------
 # Ponto de Entrada
