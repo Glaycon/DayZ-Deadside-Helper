@@ -35,7 +35,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -1337,6 +1337,125 @@ class GameOverlay:
             self.row_stop["status"].config(text="PRONTO", fg="#64748b", bg="#171b26")
 
 # -------------------------------------------------------------
+# Calibração v1.6.0: ajusta no app + sobreposição só pra mostrar
+# -------------------------------------------------------------
+class SquaresOverlay(tk.Toplevel):
+    """Sobreposição transparente, click-through, sem roubar foco.
+    Só mostra os 3 quadrados; não clica, não arrasta."""
+    COLORS = ["#38bdf8", "#f59e0b", "#a78bfa"]
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.overrideredirect(True)
+        sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        self.geometry(f"{sw}x{sh}+0+0")
+        self.attributes("-topmost", True)
+        self.attributes("-transparentcolor", "#010101")
+        self.configure(bg="#010101")
+        self.canvas = tk.Canvas(self, width=sw, height=sh, bg="#010101", highlightthickness=0)
+        self.canvas.pack()
+        self.update_idletasks()
+        try:
+            hwnd = user32.GetParent(self.winfo_id())
+            GWL_EXSTYLE = -20
+            style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            # LAYERED | TRANSPARENT (click-through) | TOPMOST | NOACTIVATE
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | 0x80000 | 0x20 | 0x8 | 0x8000000)
+        except Exception:
+            pass
+    def show_squares(self, pos, bw, bh):
+        c = self.canvas; c.delete("all")
+        for i, (x, y) in enumerate(pos):
+            c.create_rectangle(x, y, x + bw, y + bh, outline=self.COLORS[i], width=3)
+            c.create_text(x + bw / 2, y - 12, text=f"SLOT {i+1}", fill=self.COLORS[i], font=("Segoe UI", 11, "bold"))
+        self.lift()
+
+class OverlayCalibrationDialog(tk.Toplevel):
+    """Ajusta a posição aqui no app; Testar mostra a sobreposição."""
+    def __init__(self, parent, on_save_callback):
+        super().__init__(parent)
+        self.parent = parent; self.on_save = on_save_callback
+        self.title("🎯 Calibração — ajustar e testar")
+        self.configure(bg="#0f1117"); self.transient(parent)
+        self.geometry("460x340")
+        self.sw = user32.GetSystemMetrics(0); self.sh = user32.GetSystemMetrics(1)
+        miner_cfg = config.get("miner", {})
+        positions = miner_cfg.get("slot_positions")
+        if positions and len(positions) >= 3 and all(positions[:3]):
+            self.pos = [[int(x), int(y)] for x, y in positions[:3]]
+        else:
+            self.pos = preset_slot_positions(self.sw, self.sh)
+        self.bw = int(miner_cfg.get("slot_box_w", max(30, int(SLOT_PRESET_W * self.sw))))
+        self.bh = int(miner_cfg.get("slot_box_h", max(8, int(SLOT_PRESET_H * self.sh))))
+        self.overlay = None
+        tk.Label(self, text="Ajuste com as setas (movem os 3 juntos), aperte Testar\npra ver os quadradinhos por cima do jogo/Windows.",
+                 font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#0f1117", justify="center").pack(pady=10)
+        pad = tk.Frame(self, bg="#0f1117"); pad.pack(pady=4)
+        def btn(txt, dx, dy, r, c):
+            tk.Button(pad, text=txt, font=("Segoe UI", 12, "bold"), fg="#ffffff", bg="#202534", bd=0,
+                      width=4, height=2, cursor="hand2", command=lambda: self.nudge(dx, dy)).grid(row=r, column=c, padx=3, pady=3)
+        btn("⬆", 0, -1, 0, 1); btn("⬅", -1, 0, 1, 0); btn("⬇", 0, 1, 1, 1); btn("➡", 1, 0, 1, 2)
+        self.step_var = tk.IntVar(value=5)
+        row = tk.Frame(self, bg="#0f1117"); row.pack(pady=4)
+        tk.Label(row, text="Passo:", font=("Segoe UI", 8, "bold"), fg="#cbd5e1", bg="#0f1117").pack(side="left")
+        for v in (1, 5, 10, 25):
+            tk.Radiobutton(row, text=f"{v}px", value=v, variable=self.step_var, font=("Segoe UI", 8),
+                           fg="#38bdf8", selectcolor="#0f1117", bg="#0f1117", activebackground="#0f1117").pack(side="left", padx=2)
+        self.pos_lbl = tk.Label(self, text="", font=("Segoe UI", 8), fg="#64748b", bg="#0f1117")
+        self.pos_lbl.pack(pady=2)
+        btns = tk.Frame(self, bg="#0f1117"); btns.pack(pady=8)
+        self.test_btn = tk.Button(btns, text="👁️ Testar (mostrar quadrados)", font=("Segoe UI", 9, "bold"),
+                                  fg="#ffffff", bg="#2563eb", bd=0, padx=14, pady=6, cursor="hand2", command=self.toggle_overlay)
+        self.test_btn.pack(side="left", padx=4)
+        tk.Button(btns, text="↺ Pré-definição", font=("Segoe UI", 9), fg="#cbd5e1", bg="#202534", bd=0,
+                  padx=12, pady=6, cursor="hand2", command=self.use_preset).pack(side="left", padx=4)
+        tk.Button(btns, text="💾 Salvar", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669", bd=0,
+                  padx=14, pady=6, cursor="hand2", command=self.save).pack(side="left", padx=4)
+        self.bind("<Key>", self.on_key)
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.update_lbl(); self.focus_force()
+    def update_lbl(self):
+        self.pos_lbl.config(text=f"Slot 1 em ({self.pos[0][0]}, {self.pos[0][1]}) · quadrado {self.bw}x{self.bh}")
+        if self.overlay:
+            self.overlay.show_squares(self.pos, self.bw, self.bh)
+    def nudge(self, dx, dy):
+        step = self.step_var.get()
+        self.pos = [[x + dx * step, y + dy * step] for x, y in self.pos]
+        self.update_lbl()
+    def on_key(self, e):
+        moves = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}
+        if e.keysym in moves:
+            self.nudge(*moves[e.keysym])
+        elif e.keysym in ("Return", "KP_Enter"):
+            self.save()
+        elif e.keysym == "Escape":
+            self.close()
+    def toggle_overlay(self):
+        if self.overlay:
+            self.overlay.destroy(); self.overlay = None
+            self.test_btn.config(text="👁️ Testar (mostrar quadrados)", bg="#2563eb")
+        else:
+            self.overlay = SquaresOverlay(self.parent)
+            self.overlay.show_squares(self.pos, self.bw, self.bh)
+            self.test_btn.config(text="🙈 Esconder quadrados", bg="#b45309")
+    def use_preset(self):
+        self.pos = preset_slot_positions(self.sw, self.sh)
+        self.bw = max(30, int(SLOT_PRESET_W * self.sw)); self.bh = max(8, int(SLOT_PRESET_H * self.sh))
+        self.update_lbl()
+    def save(self):
+        config.setdefault("miner", {})["slot_positions"] = [[int(x), int(y)] for x, y in self.pos]
+        config["miner"]["slot_box_w"] = int(self.bw); config["miner"]["slot_box_h"] = int(self.bh)
+        config["miner"]["slot1_x"] = int(self.pos[0][0])
+        config["miner"]["slot1_y"] = int(self.pos[0][1] + self.bh // 2)
+        config["miner"]["slot_spacing"] = int(self.pos[1][0] - self.pos[0][0])
+        save_config(config)
+        ui_queue.put(("LOG", "CALIBRAÇÃO", f"Quadrados salvos: {config['miner']['slot_positions']}", "green"))
+        self.close(); self.on_save()
+    def close(self):
+        if self.overlay:
+            self.overlay.destroy(); self.overlay = None
+        self.destroy()
+
+# -------------------------------------------------------------
 # Calibração por print v1.5.0: captura a tela e ajusta no app
 # -------------------------------------------------------------
 # Pré-definição proporcional (medida no print 1600x900 do usuário):
@@ -1691,9 +1810,9 @@ class SlotCalibrationDialog(tk.Toplevel):
         c0.pack(fill="x", pady=3)
         c0_in = tk.Frame(c0, bg="#161922")
         c0_in.pack(fill="x", padx=10, pady=8)
-        tk.Label(c0_in, text="📸 Método novo: calibrar pelo print dentro do app (recomendado)", font=("Segoe UI", 9, "bold"), fg="#10b981", bg="#161922").pack(anchor="w")
-        tk.Label(c0_in, text="O app tira um print do jogo e você arrasta os 3 quadrados aqui dentro, sem overlay no jogo. Já vem pré-definido.", font=("Segoe UI", 8), fg="#cbd5e1", bg="#161922").pack(anchor="w", pady=(2, 4))
-        tk.Button(c0_in, text="📸 Calibrar pelo print", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669",
+        tk.Label(c0_in, text="👁️ Método novo: ajustar aqui e testar com quadradinhos (recomendado)", font=("Segoe UI", 9, "bold"), fg="#10b981", bg="#161922").pack(anchor="w")
+        tk.Label(c0_in, text="Ajuste com as setas, aperte Testar pra ver os quadrados por cima do jogo/Windows, salve e eles somem.", font=("Segoe UI", 8), fg="#cbd5e1", bg="#161922").pack(anchor="w", pady=(2, 4))
+        tk.Button(c0_in, text="👁️ Ajustar e testar", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669",
                   activebackground="#047857", activeforeground="#ffffff", bd=0, padx=12, pady=5, cursor="hand2",
                   command=self.open_print_calib).pack(anchor="w")
 
@@ -1790,7 +1909,7 @@ class SlotCalibrationDialog(tk.Toplevel):
                 self.lift(); self.test_detection()
             except Exception:
                 pass
-        PrintCalibrationDialog(self.parent, done)
+        OverlayCalibrationDialog(self.parent, done)
 
     def poll_f8(self):
         if not self.f8_active:
