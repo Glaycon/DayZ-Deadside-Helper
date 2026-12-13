@@ -35,7 +35,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -1374,7 +1374,7 @@ class PrintCalibrationDialog(tk.Toplevel):
         top = tk.Frame(self, bg="#161922"); top.pack(fill="x", padx=10, pady=8)
         tk.Label(top, text="Arraste os quadrados até a barra de vida de cada ferramenta. Setas movem os 3 juntos (Shift=10px).",
                  font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#161922").pack(side="left")
-        tk.Button(top, text="📸 Novo print (3s)", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#2563eb", bd=0,
+        tk.Button(top, text="📸 Novo print do jogo (3s)", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#2563eb", bd=0,
                   padx=10, pady=4, cursor="hand2", command=self.capture_delayed).pack(side="right", padx=4)
         tk.Button(top, text="↺ Pré-definição", font=("Segoe UI", 8), fg="#cbd5e1", bg="#202534", bd=0,
                   padx=10, pady=4, cursor="hand2", command=self.use_preset).pack(side="right", padx=4)
@@ -1389,11 +1389,17 @@ class PrintCalibrationDialog(tk.Toplevel):
         tk.Button(bottom, text="💾 Salvar e fechar", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669", bd=0,
                   padx=16, pady=5, cursor="hand2", command=self.save).pack(side="right")
         self.bind("<Key>", self.on_key)
-        self.capture_now()
-        self.focus_force()
+        self.photo = None
+        self.shot = None
+        # Esconde tudo e espera o usuário voltar pro jogo antes de printar
+        self.after(100, self.capture_delayed)
 
     def capture_delayed(self):
         self.status_lbl.config(text="Volte pro jogo... print em 3s")
+        try:
+            self.parent.withdraw()
+        except Exception:
+            pass
         self.withdraw()
         self.after(3000, self.capture_now)
 
@@ -1406,6 +1412,10 @@ class PrintCalibrationDialog(tk.Toplevel):
             self.photo = ImageTk.PhotoImage(small)
         except Exception:
             self.photo = None
+        try:
+            self.parent.deiconify()
+        except Exception:
+            pass
         self.deiconify(); self.lift(); self.focus_force()
         self.draw(); self.live_test()
 
