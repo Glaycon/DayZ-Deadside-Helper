@@ -12,7 +12,7 @@ Baixe o executável pronto na aba **[Releases](../../releases)** — é só baix
 - 🏃 **Auto-Sprint** — correr automático
 - ⛏️ **Auto-Miner** — minerar automático
 - 🎣 **Pesca** — pesca automática
-- ☀️ **Brilho Máximo** — alterna a calibração de cores do Windows entre máximo e padrão
+- ☀️ **Visão Noturna** — alterna a calibração de cores do Windows entre máximo e padrão
 - 🖥️ **HUD** — painel sobre o jogo mostrando o estado de cada função
 - ⌨️ **Teclas configuráveis** — todas as funções têm tecla configurável na tela do app (Configurações Gerais), pra quem não tem teclado numérico poder trocar
 
@@ -37,3 +37,14 @@ pyinstaller DayZ_Deadside_Helper.spec
 ## ⚠️ Aviso
 
 Use por sua conta e risco. Ferramentas de automação podem violar os termos de alguns servidores/jogos.
+
+## 📸 Screenshots
+
+### HUD sobre o jogo
+![HUD do Helper sobre o Deadside](docs/screenshots/hud.png)
+
+### Tela principal
+![Tela principal do Helper](docs/screenshots/tela-principal.png)
+
+### Configurações Gerais
+![Configurações Gerais do Helper](docs/screenshots/configuracoes.png)
