@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.7.1"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -1366,9 +1366,19 @@ class SquaresOverlay(tk.Toplevel):
     def show_squares(self, pos, bw, bh):
         c = self.canvas; c.delete("all")
         for i, (x, y) in enumerate(pos):
-            c.create_rectangle(x, y, x + bw, y + bh, outline=self.COLORS[i], width=3)
-            c.create_text(x + bw / 2, y - 12, text=f"SLOT {i+1}", fill=self.COLORS[i], font=("Segoe UI", 11, "bold"))
-        self.lift()
+            c.create_rectangle(x, y, x + bw, y + bh, outline=self.COLORS[i], width=4)
+            c.create_text(x + bw / 2, y - 14, text=f"SLOT {i+1}", fill=self.COLORS[i], font=("Segoe UI", 12, "bold"))
+        self._raise_loop()
+    def _raise_loop(self):
+        # Reafirma no topo (jogo em tela cheia tenta ficar por cima)
+        try:
+            self.attributes("-topmost", True)
+            self.lift()
+            hwnd = user32.GetParent(self.winfo_id())
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)  # TOPMOST, NOSIZE|NOMOVE|NOACTIVATE
+            self.after(400, self._raise_loop)
+        except Exception:
+            pass
 
 class OverlayCalibrationDialog(tk.Toplevel):
     """Ajusta a posição aqui no app; Testar mostra a sobreposição."""
