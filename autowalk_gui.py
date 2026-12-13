@@ -6,7 +6,7 @@ Controles Visuais, Teclas de Atalho Customizáveis (Teclado + Mouse), Kill-Switc
 - Auto-Miner com Troca Automática de Ferramentas (Slots 1 ➔ 2 ➔ 3), Auto-Detecção na Tela e Alertas de Anti-Cheat
 - Pesca Deadside: Modo 1-Toque (100% Seguro) & Modo Visual (Detecção de Pixel)
 - HUD Overlay In-Game Transparente (Multi-Monitor & Click-Through) com Status Detalhado (MINERANDO 1, 2, 3)
-- Brilho Maximo (calibracao de cores) com tecla configuravel e status no HUD
+- Visao Noturna (calibracao de cores) com tecla configuravel e status no HUD
 - Sistema Completo de Salvamento de Configurações (config.json) com Botão Dedicado
 - Função de Emergência "PARAR TUDO" (Kill-Switch) com Tecla ou Botão do Mouse Dedicado
 - Atualização automática via GitHub Releases (configurável na tela)
@@ -35,7 +35,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 GITHUB_REPO = "Glaycon/DayZ-Deadside-Helper"
 UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 UPDATE_ASSET_NAME = "DayZ_Deadside_Helper.exe"
@@ -1028,7 +1028,7 @@ class GameOverlay:
         self.row_miner = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"]["miner"]["name"]), "Minerar")
         self.row_fish = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"]["fishing"]["name"]), "Pesca")
         self.row_stop = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"]["stop_all"]["name"]), "Parar Tudo")
-        self.row_brilho = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"].get("brightness", {}).get("name", "9 Numpad")), "Brilho")
+        self.row_brilho = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"].get("brightness", {}).get("name", "9 Numpad")), "Visão Noturna")
 
     def create_status_row(self, parent, key_txt, name_txt):
         row = tk.Frame(parent, bg="#0c0e14")
@@ -1290,7 +1290,7 @@ class GameOverlay:
 
         # 6. Brilho maximo (Numpad 9)
         if globals().get("_brilho_ativo", False):
-            self.row_brilho["status"].config(text="MAX", fg="#111827", bg="#facc15")
+            self.row_brilho["status"].config(text="ON", fg="#111827", bg="#facc15")
         else:
             self.row_brilho["status"].config(text="OFF", fg="#64748b", bg="#171b26")
 
@@ -1750,7 +1750,7 @@ class KeyConfigDialog(tk.Toplevel):
             ("miner", "⛏️ Auto-Minerador", "Batidas automáticas de ferramenta em ritmo humano"),
             ("fishing", "🎣 Pesca (1-Toque / Auto)", "Fisga e relança a vara automaticamente"),
             ("stop_all", "⛔ PARAR TUDO (Kill-Switch)", "Interrompe todas as ações e solta todas as teclas"),
-            ("brightness", "☀️ Brilho Máximo", "Alterna calibração de cores no máximo / padrão (tecla configurável)"),
+            ("brightness", "🌙 Visão Noturna", "Alterna a visão noturna / padrão (tecla configurável)"),
         ]
 
         for action_key, title, desc in actions_info:
@@ -2166,10 +2166,10 @@ class ModernGUI:
         # CARD 4: Pesca Deadside
         self.card_fish, self.badge_fish, self.btn_fish, self.hotkey_badge_fish = self.create_fishing_card(cards_container)
 
-        # CARD 5: Brilho Maximo
+        # CARD 5: Visao Noturna
         self.card_brilho, self.badge_brilho, self.btn_brilho, self.hotkey_badge_brilho = self.create_feature_card(
-            cards_container, icon="☀️", title="Brilho Máximo", hotkey=config["hotkeys"].get("brightness", {}).get("name", "9 Numpad"),
-            desc="Calibração de cores no máximo; aperte de novo p/ voltar ao padrão.", toggle_command=self.toggle_brilho
+            cards_container, icon="🌙", title="Visão Noturna", hotkey=config["hotkeys"].get("brightness", {}).get("name", "9 Numpad"),
+            desc="Enxerga no escuro; aperte de novo p/ voltar ao padrão.", toggle_command=self.toggle_brilho
         )
 
         # 3. OVERLAY SETTINGS CARD (HUD SOBRE O JOGO)
@@ -2833,7 +2833,7 @@ class ModernGUI:
 
         # 5. Brilho
         if globals().get("_brilho_ativo", False):
-            self.badge_brilho.config(text="● MAX", fg="#111827", bg="#facc15")
+            self.badge_brilho.config(text="● ON", fg="#111827", bg="#facc15")
             self.btn_brilho.config(text="Desligar", bg="#ef4444", activebackground="#dc2626")
             self.card_brilho.config(highlightbackground="#facc15")
         else:
