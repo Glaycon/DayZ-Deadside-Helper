@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.2"
+APP_VERSION = "1.8.3"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
@@ -1402,9 +1402,13 @@ class SquaresOverlay:
             self.wins.append(win)
             debug_log(f"SquaresOverlay slot {i+1}: janela criada id={win.winfo_id()}")
     def show_squares(self, pos, bw, bh):
-        debug_log(f"show_squares pos={pos} bw={bw} bh={bh} tela={user32.GetSystemMetrics(0)}x{user32.GetSystemMetrics(1)}")
+        sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        debug_log(f"show_squares pos={pos} bw={bw} bh={bh} tela={sw}x{sh}")
+        side = int(bw)
         for win, (x, y) in zip(self.wins, pos):
-            win.geometry(f"{int(bw)}x{max(26, int(bh) + 14)}+{int(x)}+{int(y) - 14}")
+            cx = max(0, min(int(x), sw - side))
+            cy = max(0, min(int(y) - side + int(bh), sh - side))
+            win.geometry(f"{side}x{side}+{cx}+{cy}")
             win.attributes("-topmost", True)
             win.lift()
             win.update_idletasks()
@@ -1428,9 +1432,12 @@ class OverlayCalibrationDialog(tk.Toplevel):
         self.sw = user32.GetSystemMetrics(0); self.sh = user32.GetSystemMetrics(1)
         miner_cfg = config.get("miner", {})
         positions = miner_cfg.get("slot_positions")
-        if positions and len(positions) >= 3 and all(positions[:3]):
+        valid = positions and len(positions) >= 3 and all(
+            0 <= int(x) < self.sw and 0 <= int(y) < self.sh for x, y in positions[:3])
+        if valid:
             self.pos = [[int(x), int(y)] for x, y in positions[:3]]
         else:
+            debug_log(f"Posição salva inválida/fora da tela {positions}, usando pré-definição")
             self.pos = preset_slot_positions(self.sw, self.sh)
         self.bw = int(miner_cfg.get("slot_box_w", max(30, int(SLOT_PRESET_W * self.sw))))
         self.bh = int(miner_cfg.get("slot_box_h", max(8, int(SLOT_PRESET_H * self.sh))))
