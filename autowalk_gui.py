@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.8"
+APP_VERSION = "1.8.9"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
@@ -1960,7 +1960,7 @@ class SlotCalibrationDialog(tk.Toplevel):
         m2_d.pack(anchor="w", pady=(2, 4))
 
         scan_btn = tk.Button(
-            c2_in, text="🔍 Auto-Detectar Slots na Tela", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#2563eb",
+            c2_in, text="🔍 Volte pro jogo e aperte Scroll Lock", font=("Segoe UI", 8, "bold"), fg="#ffffff", bg="#2563eb",
             activebackground="#1d4ed8", activeforeground="#ffffff", bd=0, padx=10, pady=4, cursor="hand2", command=self.run_auto_scan
         )
         scan_btn.pack(anchor="w")
@@ -3508,6 +3508,10 @@ class ModernGUI:
                     self.add_log(tag, message, color_tag)
                 elif msg_type == "UPDATE_STATE":
                     self.update_badges()
+                elif msg_type == "SHOW_SQUARES":
+                    ov = SquaresOverlay(self.root)
+                    ov.show_squares(item[1], item[2], 18)
+                    self.root.after(6000, ov.destroy)
                 elif msg_type == "HUD_MSG":
                     self.overlay.show_message(item[1], item[2] if len(item) > 2 else "#10b981")
                 elif msg_type == "UPDATE_SLOT":
@@ -3590,6 +3594,7 @@ def ajuste_automatico_global():
         save_config(config)
         debug_log(f"Ajuste automático (Scroll Lock): pos={pos}")
         ui_queue.put(("HUD_MSG", "✅ AJUSTE AUTOMÁTICO: SUCESSO", "#10b981"))
+        ui_queue.put(("SHOW_SQUARES", pos, config["miner"].get("slot_box_w", 64)))
         ui_queue.put(("LOG", "CALIBRAÇÃO", f"✅ Ajuste automático: slots em {pos}", "green"))
     except Exception:
         debug_log("ERRO ajuste automático global:\n" + _tb.format_exc())
