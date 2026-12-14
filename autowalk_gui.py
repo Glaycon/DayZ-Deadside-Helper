@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.4"
+APP_VERSION = "1.8.5"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
