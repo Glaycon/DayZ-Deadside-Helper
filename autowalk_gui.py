@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.3"
+APP_VERSION = "1.8.4"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
@@ -1409,6 +1409,10 @@ class SquaresOverlay:
             cx = max(0, min(int(x), sw - side))
             cy = max(0, min(int(y) - side + int(bh), sh - side))
             win.geometry(f"{side}x{side}+{cx}+{cy}")
+            win.update_idletasks(); win.update()
+            hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+            user32.SetWindowPos(hwnd, -1, cx, cy, side, side, 0x10 | 0x40)
+            win.update()
             win.attributes("-topmost", True)
             win.lift()
             win.update_idletasks()
