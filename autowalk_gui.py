@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.6"
+APP_VERSION = "1.8.7"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
@@ -1465,6 +1465,8 @@ class OverlayCalibrationDialog(tk.Toplevel):
         self.test_btn = tk.Button(btns, text="👁️ Testar (mostrar quadrados)", font=("Segoe UI", 9, "bold"),
                                   fg="#ffffff", bg="#2563eb", bd=0, padx=14, pady=6, cursor="hand2", command=self.toggle_overlay)
         self.test_btn.pack(side="left", padx=4)
+        tk.Button(btns, text="✨ Ajuste automático", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669", bd=0,
+                  padx=12, pady=6, cursor="hand2", command=self.auto_adjust).pack(side="left", padx=4)
         tk.Button(btns, text="↺ Pré-definição", font=("Segoe UI", 9), fg="#cbd5e1", bg="#202534", bd=0,
                   padx=12, pady=6, cursor="hand2", command=self.use_preset).pack(side="left", padx=4)
         tk.Button(btns, text="💾 Salvar", font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#059669", bd=0,
@@ -1478,6 +1480,37 @@ class OverlayCalibrationDialog(tk.Toplevel):
         self.pos_lbl.config(text=f"Slot 1 em ({self.pos[0][0]}, {self.pos[0][1]}) · quadrado {self.bw}x{self.bh}")
         if self.overlay:
             self.overlay.show_squares(self.pos, self.bw, self.bh)
+    def auto_adjust(self):
+        """Print da tela, reconhece a barra de itens e encaixa os 3 quadrados."""
+        try:
+            if self.overlay:
+                self.overlay.destroy(); self.overlay = None
+            self.update_idletasks()
+            import time as _t; _t.sleep(0.35)
+            shot = ImageGrab.grab().convert("L")
+            w, h = shot.size; px = shot.load()
+            y0, y1 = int(h * 0.90), h - 2
+            edge = [0] * w
+            for x in range(1, w):
+                edge[x] = sum(abs(px[x, y] - px[x - 1, y]) for y in range(y0, y1, 2))
+            best = None
+            for period in range(max(40, int(w * 0.03)), int(w * 0.06)):
+                for phase in range(period):
+                    score = sum(edge[x] for x in range(phase, w, period) if w * 0.25 < x < w * 0.75)
+                    if best is None or score > best[0]:
+                        best = (score, period, phase)
+            score, period, phase = best
+            preset = preset_slot_positions(w, h)
+            cols = [x for x in range(phase, w, period)]
+            first = min(cols, key=lambda x: abs(x - preset[0][0]))
+            slot_w = max(30, period - 8)
+            self.bw = slot_w
+            self.pos = [[first + i * period, preset[0][1]] for i in range(3)]
+            debug_log(f"Ajuste automático: período={period} primeiro={first} pos={self.pos}")
+            self.update_lbl()
+            self.toggle_overlay()
+        except Exception:
+            debug_log("ERRO ajuste automático:\n" + _tb.format_exc())
     def _poll_global_keys(self):
         if not self.winfo_exists():
             return
