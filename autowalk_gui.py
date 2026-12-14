@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.5"
+APP_VERSION = "1.8.6"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
@@ -1446,7 +1446,7 @@ class OverlayCalibrationDialog(tk.Toplevel):
         self.bw = int(miner_cfg.get("slot_box_w", max(30, int(SLOT_PRESET_W * self.sw))))
         self.bh = int(miner_cfg.get("slot_box_h", max(8, int(SLOT_PRESET_H * self.sh))))
         self.overlay = None
-        tk.Label(self, text="Ajuste com as setas (movem os 3 juntos), aperte Testar\npra ver os quadradinhos por cima do jogo/Windows.",
+        tk.Label(self, text="Ajuste com Ctrl + setas (funciona dentro do jogo,\nmovem os 3 juntos). Testar mostra/esconde os quadrados.",
                  font=("Segoe UI", 9, "bold"), fg="#ffffff", bg="#0f1117", justify="center").pack(pady=10)
         pad = tk.Frame(self, bg="#0f1117"); pad.pack(pady=4)
         def btn(txt, dx, dy, r, c):
@@ -1478,6 +1478,18 @@ class OverlayCalibrationDialog(tk.Toplevel):
         self.pos_lbl.config(text=f"Slot 1 em ({self.pos[0][0]}, {self.pos[0][1]}) · quadrado {self.bw}x{self.bh}")
         if self.overlay:
             self.overlay.show_squares(self.pos, self.bw, self.bh)
+    def _poll_global_keys(self):
+        if not self.winfo_exists():
+            return
+        try:
+            ctrl = user32.GetAsyncKeyState(0x11) & 0x8000
+            if ctrl:
+                for vk, (dx, dy) in ((0x25, (-1, 0)), (0x27, (1, 0)), (0x26, (0, -1)), (0x28, (0, 1))):
+                    if user32.GetAsyncKeyState(vk) & 0x0001:
+                        self.nudge(dx, dy)
+        except Exception:
+            pass
+        self.after(80, self._poll_global_keys)
     def nudge(self, dx, dy):
         step = self.step_var.get()
         self.pos = [[x + dx * step, y + dy * step] for x, y in self.pos]
