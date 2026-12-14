@@ -36,7 +36,7 @@ from tkinter import ttk
 from PIL import ImageGrab
 import numpy as np
 
-APP_VERSION = "1.8.7"
+APP_VERSION = "1.8.8"
 # --- Log de depuração (arquivo + janela CMD) ---
 import traceback as _tb
 def _log_path():
@@ -1100,6 +1100,11 @@ class GameOverlay:
         self.row_fish = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"]["fishing"]["name"]), "Pesca")
         self.row_stop = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"]["stop_all"]["name"]), "Parar Tudo")
         self.row_brilho = self.create_status_row(rows_container, get_short_key_name(config["hotkeys"].get("brightness", {}).get("name", "9 Numpad")), "Visão Noturna")
+        self.msg_lbl = tk.Label(self.frame, text="", font=("Segoe UI", 8, "bold"), fg="#10b981", bg="#0c0e14", wraplength=220)
+        self.msg_lbl.pack(fill="x", padx=8, pady=(0, 4))
+    def show_message(self, text, color="#10b981"):
+        self.msg_lbl.config(text=text, fg=color)
+        self.win.after(6000, lambda: self.msg_lbl.config(text=""))
 
     def create_status_row(self, parent, key_txt, name_txt):
         row = tk.Frame(parent, bg="#0c0e14")
@@ -3503,6 +3508,8 @@ class ModernGUI:
                     self.add_log(tag, message, color_tag)
                 elif msg_type == "UPDATE_STATE":
                     self.update_badges()
+                elif msg_type == "HUD_MSG":
+                    self.overlay.show_message(item[1], item[2] if len(item) > 2 else "#10b981")
                 elif msg_type == "UPDATE_SLOT":
                     slot_num = item[1]
                     self.update_miner_slot_display(slot_num)
@@ -3558,12 +3565,52 @@ def _brilho_loop():
         time.sleep(0.05)
 atexit.register(lambda: _aplicar_brilho(False, 0))
 
+def ajuste_automatico_global():
+    """Scroll Lock dentro do jogo: printa, reconhece slots, salva e confirma no HUD."""
+    try:
+        shot = ImageGrab.grab().convert("L")
+        w, h = shot.size; px = shot.load()
+        y0, y1 = int(h * 0.90), h - 2
+        edge = [0] * w
+        for x in range(1, w):
+            edge[x] = sum(abs(px[x, y] - px[x - 1, y]) for y in range(y0, y1, 2))
+        best = None
+        for period in range(max(40, int(w * 0.03)), int(w * 0.06)):
+            for phase in range(period):
+                score = sum(edge[x] for x in range(phase, w, period) if w * 0.25 < x < w * 0.75)
+                if best is None or score > best[0]:
+                    best = (score, period, phase)
+        score, period, phase = best
+        preset = preset_slot_positions(w, h)
+        cols = [x for x in range(phase, w, period)]
+        first = min(cols, key=lambda x: abs(x - preset[0][0]))
+        pos = [[first + i * period, preset[0][1]] for i in range(3)]
+        config.setdefault("miner", {})["slot_positions"] = pos
+        config["miner"]["slot_box_w"] = max(30, period - 8)
+        save_config(config)
+        debug_log(f"Ajuste automático (Scroll Lock): pos={pos}")
+        ui_queue.put(("HUD_MSG", "✅ AJUSTE AUTOMÁTICO: SUCESSO", "#10b981"))
+        ui_queue.put(("LOG", "CALIBRAÇÃO", f"✅ Ajuste automático: slots em {pos}", "green"))
+    except Exception:
+        debug_log("ERRO ajuste automático global:\n" + _tb.format_exc())
+        ui_queue.put(("HUD_MSG", "❌ AJUSTE AUTOMÁTICO: FALHOU", "#ef4444"))
+
+def _scroll_lock_loop():
+    anterior = False
+    while True:
+        atual = bool(ctypes.windll.user32.GetAsyncKeyState(0x91) & 0x8000)
+        if atual and not anterior:
+            threading.Thread(target=ajuste_automatico_global, daemon=True).start()
+        anterior = atual
+        time.sleep(0.05)
+
 # -------------------------------------------------------------
 # Ponto de Entrada
 # -------------------------------------------------------------
 def main():
     debug_log(f"=== Helper v{APP_VERSION} iniciado ===")
     threading.Thread(target=_brilho_loop, daemon=True).start()
+    threading.Thread(target=_scroll_lock_loop, daemon=True).start()
     root = tk.Tk()
     app = ModernGUI(root)
     root.mainloop()
